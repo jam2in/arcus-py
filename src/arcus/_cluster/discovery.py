@@ -71,17 +71,17 @@ def _make_group(name: str, nodes: list[tuple[str, str]]) -> Group | None:
     masters = [address for role, address in nodes if role == "M"]
 
     if len(nodes) > _MAX_GROUP_SIZE:
-        logger.warning(f"Ignoring group {name} with too many nodes: {nodes}")
+        logger.warning(f"Invalid group {name} with too many nodes: {nodes}")
         return None
     if len(set(addresses)) != len(addresses):
-        logger.warning(f"Ignoring group {name} with a duplicate address: {nodes}")
+        logger.warning(f"Invalid group {name} with a duplicate address: {nodes}")
         return None
     if len(masters) > 1:
-        logger.warning(f"Ignoring group {name} with several masters: {nodes}")
+        logger.warning(f"Invalid group {name} with several masters: {nodes}")
         return None
     if not masters:
         # Normal for a moment during a switchover or failover.
-        logger.info(f"Ignoring group {name} without a master: {nodes}")
+        logger.info(f"Invalid group {name} without a master: {nodes}")
         return None
 
     slaves = tuple(address for role, address in nodes if role == "S")
