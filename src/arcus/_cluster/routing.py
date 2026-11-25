@@ -2,6 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Generic, TypeVar
 
+from arcus._cluster.group import CacheList, Group
 from arcus._cluster.locator import ArcusLocator
 
 P = TypeVar("P")
@@ -9,21 +10,23 @@ P = TypeVar("P")
 
 @dataclass(frozen=True, slots=True)
 class Routing(Generic[P]):
-    """Which pool serves each key; replaced as a whole when the nodes change."""
+    """Which pool serves each key; replaced as a whole when the groups change."""
 
     locator: ArcusLocator = field(default_factory=lambda: ArcusLocator([]))
+    groups: dict[str, Group] = field(default_factory=dict)
     pools: dict[str, P] = field(default_factory=dict)
 
-    def with_nodes(
+    def with_groups(
         self,
-        nodes: list[str],
+        cache_list: CacheList,
         create_pool: Callable[[str], P],
     ) -> "Routing[P]":
-        """Return the routing for the nodes; a node that stays keeps its pool."""
+        """Return the routing for the cache list; a master that stays keeps its pool."""
+        groups = cache_list.groups
         pools: dict[str, P] = {}
-        for address in sorted(set(nodes)):
+        for address in sorted({group.master for group in groups.values()}):
             pools[address] = self.pools.get(address) or create_pool(address)
-        return Routing(ArcusLocator(list(pools)), pools)
+        return Routing(ArcusLocator(list(groups)), groups, pools)
 
     def pools_missing_from(self, other: "Routing[P]") -> list[P]:
         """Return the pools of nodes that other no longer has."""
@@ -32,4 +35,5 @@ class Routing(Generic[P]):
         ]
 
     def pool_for(self, key: bytes) -> P:
-        return self.pools[self.locator.get_node(key)]
+        group = self.groups[self.locator.get_node(key)]
+        return self.pools[group.master]
