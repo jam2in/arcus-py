@@ -1,12 +1,24 @@
 from collections.abc import Callable
+from typing import Final
 
 from kazoo.client import KazooClient
 from kazoo.exceptions import KazooException, NoNodeError, OperationTimeoutError
 from kazoo.handlers.threading import KazooTimeoutError
 from kazoo.recipe.watchers import ChildrenWatch
 
+from arcus._cluster.group import CacheList, Group
 from arcus._logging import logger
 from arcus.exceptions import ArcusConnectionError
+
+# A master and at most two slaves.
+_MAX_GROUP_SIZE: Final = 3
+
+
+def _is_valid_address(address: str) -> bool:
+    host, _, port = address.rpartition(":")
+    return (
+        bool(host) and port.isascii() and port.isdecimal() and 1 <= int(port) <= 65535
+    )
 
 
 def parse_cache_list(children: list[str]) -> list[str]:
@@ -14,21 +26,66 @@ def parse_cache_list(children: list[str]) -> list[str]:
 
     for child in children:
         address = child.partition("-")[0]
-        host, _, port = address.rpartition(":")
-
-        if (
-            not host
-            or not port
-            or not port.isascii()
-            or not port.isdecimal()
-            or not 1 <= int(port) <= 65535
-        ):
+        if not _is_valid_address(address):
             logger.warning(f"Ignoring invalid cache node {child}")
             continue
 
         addresses.add(address)
 
     return sorted(addresses)
+
+
+def parse_repl_cache_list(children: list[str]) -> CacheList:
+    """
+    Gather ``<group>^<M|S>^<ip:port>-<hostname>`` znodes by group.
+
+    A malformed znode is skipped. A group that fails validation goes to
+    ``invalid`` instead of ``groups``.
+    """
+    nodes_by_group: dict[str, list[tuple[str, str]]] = {}
+
+    for child in children:
+        fields = child.partition("-")[0].split("^")
+        if len(fields) != 3 or not _is_valid_address(fields[2]):
+            logger.warning(f"Ignoring invalid cache node {child}")
+            continue
+
+        name, role, address = fields
+        nodes_by_group.setdefault(name, []).append((role, address))
+
+    groups: dict[str, Group] = {}
+    invalid: set[str] = set()
+    for name, nodes in nodes_by_group.items():
+        group = _make_group(name, nodes)
+        if group is None:
+            invalid.add(name)
+        else:
+            groups[name] = group
+
+    return CacheList(groups, frozenset(invalid))
+
+
+def _make_group(name: str, nodes: list[tuple[str, str]]) -> Group | None:
+    """Return the group, or None if it is not valid."""
+    addresses = [address for _, address in nodes]
+    masters = [address for role, address in nodes if role == "M"]
+
+    if len(nodes) > _MAX_GROUP_SIZE:
+        logger.warning(f"Ignoring group {name} with too many nodes: {nodes}")
+        return None
+    if len(set(addresses)) != len(addresses):
+        logger.warning(f"Ignoring group {name} with a duplicate address: {nodes}")
+        return None
+    if len(masters) > 1:
+        logger.warning(f"Ignoring group {name} with several masters: {nodes}")
+        return None
+    if not masters:
+        # Normal for a moment during a switchover or failover.
+        logger.info(f"Ignoring group {name} without a master: {nodes}")
+        return None
+
+    slaves = tuple(address for role, address in nodes if role == "S")
+    return Group(name, masters[0], slaves)
 
 
 class ArcusDiscovery:
