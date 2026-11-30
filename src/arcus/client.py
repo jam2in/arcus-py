@@ -70,14 +70,14 @@ class Arcus:
     def get(self, key: str) -> Any | None:
         """Return the cached value, or None on a cache miss."""
         key_bytes = _encode_key(key)
-        exchange = prepare_get(key_bytes, _TRANSCODER)
-        return self._cluster.execute(key_bytes, exchange)
+        create_exchange = prepare_get(key_bytes, _TRANSCODER)
+        return self._cluster.execute(key_bytes, create_exchange)
 
     def set(self, key: str, value: Any, *, exptime: int = 0) -> bool:
         """Store the value in the cache and return whether it was stored."""
         key_bytes = _encode_key(key)
-        exchange = prepare_set(key_bytes, value, exptime, _TRANSCODER)
-        return self._cluster.execute(key_bytes, exchange)
+        create_exchange = prepare_set(key_bytes, value, exptime, _TRANSCODER)
+        return self._cluster.execute(key_bytes, create_exchange)
 
     def flush(self, prefix: str | None = None, *, delay: int = 0) -> bool:
         """Flush every node, or only the prefix; False if no node holds the prefix."""
@@ -95,8 +95,8 @@ class Arcus:
     ) -> Vector | None:
         """Create a vector index and return its handle, or None if the key is taken."""
         index_bytes = _encode_key(index)
-        exchange = prepare_vop_create(index_bytes, options)
-        if not self._cluster.execute(index_bytes, exchange):
+        create_exchange = prepare_vop_create(index_bytes, options)
+        if not self._cluster.execute(index_bytes, create_exchange):
             return None
         return Vector(self, index)
 
@@ -110,8 +110,8 @@ class Arcus:
     ) -> bool:
         """Store the vector under the key; False if the index is missing or full."""
         index_bytes = _encode_key(index)
-        exchange = prepare_vop_upsert(index_bytes, vkey, vector, meta)
-        return self._cluster.execute(index_bytes, exchange)
+        create_exchange = prepare_vop_upsert(index_bytes, vkey, vector, meta)
+        return self._cluster.execute(index_bytes, create_exchange)
 
     def vop_search(
         self,
@@ -124,20 +124,22 @@ class Arcus:
     ) -> list[SearchResult] | None:
         """Return the count nearest elements; None if the index or vkey is missing."""
         index_bytes = _encode_key(index)
-        exchange = prepare_vop_search(index_bytes, query, count, filter, with_meta)
-        return self._cluster.execute(index_bytes, exchange)
+        create_exchange = prepare_vop_search(
+            index_bytes, query, count, filter, with_meta
+        )
+        return self._cluster.execute(index_bytes, create_exchange)
 
     def vop_delete(self, index: str, vkey: str) -> bool:
         """Delete the element; False if the index or the element is missing."""
         index_bytes = _encode_key(index)
-        exchange = prepare_vop_delete(index_bytes, vkey)
-        return self._cluster.execute(index_bytes, exchange)
+        create_exchange = prepare_vop_delete(index_bytes, vkey)
+        return self._cluster.execute(index_bytes, create_exchange)
 
     def vop_drop(self, index: str) -> bool:
         """Drop the index with its elements; False if the index is missing."""
         index_bytes = _encode_key(index)
-        exchange = prepare_vop_drop(index_bytes)
-        return self._cluster.execute(index_bytes, exchange)
+        create_exchange = prepare_vop_drop(index_bytes)
+        return self._cluster.execute(index_bytes, create_exchange)
 
     def close(self) -> None:
         """Abort running requests and release every resource; safe to repeat."""

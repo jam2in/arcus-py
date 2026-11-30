@@ -92,8 +92,8 @@ def test_execute_routes_to_key_owner_and_reuses_connection(
     owner = ArcusLocator([NODE_A, NODE_B]).get_node(b"k")
 
     # When: Two requests for the same key are executed.
-    first = cluster.execute(b"k", ping())
-    second = cluster.execute(b"k", ping())
+    first = cluster.execute(b"k", ping)
+    second = cluster.execute(b"k", ping)
 
     # Then: Discovery starts once and one connection to the owner is reused.
     assert first == second == b"PONG"
@@ -115,7 +115,7 @@ def test_empty_node_list_fails_requests_without_reinitializing(
     # When / Then: Every request fails, but initialization succeeded once.
     for _ in range(2):
         with pytest.raises(ArcusConnectionError, match="no cache nodes"):
-            cluster.execute(b"k", ping())
+            cluster.execute(b"k", ping)
     create_discovery.assert_called_once()
     connect.assert_not_called()
 
@@ -130,12 +130,12 @@ def test_missing_cache_list_fails_and_stops_discovery(
 
     # When / Then: The request fails and the discovery is stopped.
     with pytest.raises(ArcusConnectionError, match="Failed to load the cache list"):
-        cluster.execute(b"k", ping())
+        cluster.execute(b"k", ping)
     assert discovery.stopped
     connect.assert_not_called()
 
     # And: The next request initializes again.
-    assert cluster.execute(b"k", ping()) == b"PONG"
+    assert cluster.execute(b"k", ping) == b"PONG"
 
 
 def test_concurrent_first_requests_share_initialization(
@@ -146,9 +146,9 @@ def test_concurrent_first_requests_share_initialization(
     cluster, create_discovery = make_cluster(discovery)
 
     with ThreadPoolExecutor(2) as executor:
-        first = executor.submit(cluster.execute, b"k", ping())
+        first = executor.submit(cluster.execute, b"k", ping)
         assert discovery.entered.wait(timeout=1)
-        second = executor.submit(cluster.execute, b"k", ping())
+        second = executor.submit(cluster.execute, b"k", ping)
         time.sleep(SETTLE)
 
         # When: Initialization completes.
@@ -169,9 +169,9 @@ def test_failed_initialization_is_shared_then_retried(
     cluster, create_discovery = make_cluster(failing, FakeDiscovery([NODE_A]))
 
     with ThreadPoolExecutor(2) as executor:
-        first = executor.submit(cluster.execute, b"k", ping())
+        first = executor.submit(cluster.execute, b"k", ping)
         assert failing.entered.wait(timeout=1)
-        second = executor.submit(cluster.execute, b"k", ping())
+        second = executor.submit(cluster.execute, b"k", ping)
         time.sleep(SETTLE)
 
         # When: The initialization fails.
@@ -187,7 +187,7 @@ def test_failed_initialization_is_shared_then_retried(
     assert second_error.value.__cause__ is error
 
     # And: A later request starts a new discovery and succeeds.
-    assert cluster.execute(b"k", ping()) == b"PONG"
+    assert cluster.execute(b"k", ping) == b"PONG"
     assert create_discovery.call_count == 2
 
 
@@ -199,9 +199,9 @@ def test_interrupted_initialization_is_retried_by_waiter(
     cluster, create_discovery = make_cluster(interrupted, FakeDiscovery([NODE_A]))
 
     with ThreadPoolExecutor(2) as executor:
-        first = executor.submit(cluster.execute, b"k", ping())
+        first = executor.submit(cluster.execute, b"k", ping)
         assert interrupted.entered.wait(timeout=1)
-        second = executor.submit(cluster.execute, b"k", ping())
+        second = executor.submit(cluster.execute, b"k", ping)
         time.sleep(SETTLE)
 
         # When: The initialization is interrupted.
@@ -221,15 +221,15 @@ def test_broken_connection_is_replaced(
 ) -> None:
     # Given: A connection that breaks while reading the response.
     cluster, _ = make_cluster(FakeDiscovery([NODE_A]))
-    cluster.execute(b"k", ping())
+    cluster.execute(b"k", ping)
     sock = opened[0]._socket
     assert isinstance(sock, Mock)
     sock.recv.side_effect = ConnectionResetError()
 
     # When: A request fails on it, and another request follows.
     with pytest.raises(ArcusConnectionError):
-        cluster.execute(b"k", ping())
-    result = cluster.execute(b"k", ping())
+        cluster.execute(b"k", ping)
+    result = cluster.execute(b"k", ping)
 
     # Then: The broken connection is discarded and a new one is opened.
     assert result == b"PONG"
@@ -268,7 +268,7 @@ def test_execute_all_runs_past_a_failing_node_and_groups_errors(
 ) -> None:
     # Given: A cluster whose first node breaks its connection.
     cluster, _ = make_cluster(FakeDiscovery([NODE_A, NODE_B]))
-    cluster.execute(key_owned_by(NODE_A, [NODE_A, NODE_B]), ping())
+    cluster.execute(key_owned_by(NODE_A, [NODE_A, NODE_B]), ping)
     sock = opened[0]._socket
     assert isinstance(sock, Mock)
     sock.recv.side_effect = ConnectionResetError()
@@ -290,7 +290,7 @@ def test_execute_all_groups_a_timeout_after_sending(
 ) -> None:
     # Given: A cluster whose second node never answers.
     cluster, _ = make_cluster(FakeDiscovery([NODE_A, NODE_B]))
-    cluster.execute(key_owned_by(NODE_B, [NODE_A, NODE_B]), ping())
+    cluster.execute(key_owned_by(NODE_B, [NODE_A, NODE_B]), ping)
     sock = opened[0]._socket
     assert isinstance(sock, Mock)
     sock.recv.side_effect = TimeoutError()
@@ -327,11 +327,11 @@ def test_added_node_receives_its_keys(
     discovery = FakeDiscovery([NODE_A])
     cluster, _ = make_cluster(discovery)
     key = key_owned_by(NODE_B, [NODE_A, NODE_B])
-    cluster.execute(key, ping())
+    cluster.execute(key, ping)
 
     # When: A second node is added.
     discovery.change([NODE_A, NODE_B])
-    cluster.execute(key, ping())
+    cluster.execute(key, ping)
 
     # Then: The key moves to the node that now owns it.
     assert [call.args for call in connect.call_args_list] == [(NODE_A,), (NODE_B,)]
@@ -346,14 +346,14 @@ def test_removed_node_closes_idle_connections(
     discovery = FakeDiscovery([NODE_A, NODE_B])
     cluster, _ = make_cluster(discovery)
     key = key_owned_by(NODE_B, [NODE_A, NODE_B])
-    cluster.execute(key, ping())
+    cluster.execute(key, ping)
 
     # When: The node is removed.
     discovery.change([NODE_A])
 
     # Then: Its idle connection is closed and the key moves to the remaining node.
     assert opened[0].broken
-    cluster.execute(key, ping())
+    cluster.execute(key, ping)
     assert [call.args for call in connect.call_args_list] == [(NODE_B,), (NODE_A,)]
 
 
@@ -365,12 +365,12 @@ def test_readded_node_gets_new_pool(
     discovery = FakeDiscovery([NODE_A, NODE_B])
     cluster, _ = make_cluster(discovery)
     key = key_owned_by(NODE_B, [NODE_A, NODE_B])
-    cluster.execute(key, ping())
+    cluster.execute(key, ping)
     discovery.change([NODE_A])
 
     # When: The node is added back.
     discovery.change([NODE_A, NODE_B])
-    cluster.execute(key, ping())
+    cluster.execute(key, ping)
 
     # Then: A new connection is opened instead of failing on the closed pool.
     assert [call.args for call in connect.call_args_list] == [(NODE_B,), (NODE_B,)]
@@ -411,7 +411,7 @@ def test_close_stops_discovery_and_rejects_requests(
     # Given: A cluster with an idle connection.
     discovery = FakeDiscovery([NODE_A])
     cluster, create_discovery = make_cluster(discovery)
-    cluster.execute(b"k", ping())
+    cluster.execute(b"k", ping)
 
     # When: The cluster is closed.
     cluster.close()
@@ -420,7 +420,7 @@ def test_close_stops_discovery_and_rejects_requests(
     assert discovery.stopped
     assert opened[0].broken
     with pytest.raises(ArcusError, match="client is closed"):
-        cluster.execute(b"k", ping())
+        cluster.execute(b"k", ping)
     create_discovery.assert_called_once()
 
 
@@ -438,7 +438,7 @@ def test_close_aborts_in_flight_request(mocker: MockerFixture) -> None:
 
     try:
         with ThreadPoolExecutor(1) as executor:
-            request = executor.submit(cluster.execute, key, ping())
+            request = executor.submit(cluster.execute, key, ping)
             while not peers:
                 time.sleep(0.01)
             assert peers[0].recv(64) == b"ping\r\n"
@@ -469,7 +469,7 @@ def test_removing_node_aborts_in_flight_request(mocker: MockerFixture) -> None:
 
     try:
         with ThreadPoolExecutor(1) as executor:
-            request = executor.submit(cluster.execute, key, ping())
+            request = executor.submit(cluster.execute, key, ping)
             while not peers:
                 time.sleep(0.01)
             assert peers[0].recv(64) == b"ping\r\n"
@@ -495,7 +495,7 @@ def test_close_during_initialization_waits_and_stops_discovery(
     cluster, _ = make_cluster(discovery)
 
     with ThreadPoolExecutor(2) as executor:
-        first = executor.submit(cluster.execute, b"k", ping())
+        first = executor.submit(cluster.execute, b"k", ping)
         assert discovery.entered.wait(timeout=1)
 
         # When: The cluster is closed.
@@ -512,7 +512,7 @@ def test_close_during_initialization_waits_and_stops_discovery(
     # And: It stops the discovery the initialization started.
     assert discovery.stopped
     with pytest.raises(ArcusError, match="client is closed"):
-        cluster.execute(b"k", ping())
+        cluster.execute(b"k", ping)
 
 
 def test_change_after_close_registers_nothing(
@@ -522,7 +522,7 @@ def test_change_after_close_registers_nothing(
     # Given: A closed cluster.
     discovery = FakeDiscovery([NODE_A])
     cluster, _ = make_cluster(discovery)
-    cluster.execute(b"k", ping())
+    cluster.execute(b"k", ping)
     cluster.close()
 
     # When: A late watch callback delivers a change.
@@ -539,7 +539,7 @@ def test_routing_published_after_close_is_not_used(
 ) -> None:
     # Given: A late watch published routing after the cluster was closed.
     cluster, _ = make_cluster(FakeDiscovery([NODE_A]))
-    cluster.execute(b"k", ping())
+    cluster.execute(b"k", ping)
     cluster.close()
     cluster._routing = Routing().with_groups(
         cache_list_of([NODE_B]), cluster._create_pool
@@ -547,7 +547,7 @@ def test_routing_published_after_close_is_not_used(
 
     # When / Then: Requests are rejected without connecting.
     with pytest.raises(ArcusError, match="client is closed"):
-        cluster.execute(b"k", ping())
+        cluster.execute(b"k", ping)
     assert [call.args for call in connect.call_args_list] == [(NODE_A,)]
 
 
@@ -566,7 +566,7 @@ def test_cluster_unused_before_fork_initializes_in_child(
     simulate_fork(mocker)
 
     # When: The child runs a request.
-    result = cluster.execute(b"k", ping())
+    result = cluster.execute(b"k", ping)
 
     # Then: The child initializes the cluster for itself.
     assert result == b"PONG"
@@ -584,7 +584,7 @@ def test_cluster_used_before_fork_reinitializes_in_child(
     # that a real fork would not copy into the child.
     parent_discovery = FakeDiscovery([NODE_A])
     cluster, create_discovery = make_cluster(parent_discovery, FakeDiscovery([NODE_A]))
-    cluster.execute(b"k", ping())
+    cluster.execute(b"k", ping)
     parent_sock = opened[0]._socket
     assert isinstance(parent_sock, Mock)
 
@@ -604,7 +604,7 @@ def test_cluster_used_before_fork_reinitializes_in_child(
 
     try:
         # When: The child runs a request.
-        result = cluster.execute(b"k", ping())
+        result = cluster.execute(b"k", ping)
     finally:
         release.set()
         holder.join()
@@ -627,12 +627,12 @@ def test_concurrent_requests_in_child_reset_once(
     cluster, create_discovery = make_cluster(
         FakeDiscovery([NODE_A]), FakeDiscovery([NODE_A])
     )
-    cluster.execute(b"k", ping())
+    cluster.execute(b"k", ping)
     simulate_fork(mocker)
 
     # When: Several threads of the child run their first requests together.
     with ThreadPoolExecutor(4) as executor:
-        results = list(executor.map(lambda _: cluster.execute(b"k", ping()), range(4)))
+        results = list(executor.map(lambda _: cluster.execute(b"k", ping), range(4)))
 
     # Then: The child initializes only once.
     assert results == [b"PONG"] * 4
@@ -648,7 +648,7 @@ def test_close_in_child_leaves_parent_resources(
     # that a real fork would not copy into the child.
     discovery = FakeDiscovery([NODE_A])
     cluster, _ = make_cluster(discovery)
-    cluster.execute(b"k", ping())
+    cluster.execute(b"k", ping)
     sock = opened[0]._socket
     assert isinstance(sock, Mock)
 
@@ -677,7 +677,7 @@ def test_close_in_child_leaves_parent_resources(
     sock.close.assert_not_called()
     assert not discovery.stopped
     with pytest.raises(ArcusError, match="client is closed"):
-        cluster.execute(b"k", ping())
+        cluster.execute(b"k", ping)
 
 
 def test_cluster_unused_before_fork_ignores_lock_held_in_parent(
@@ -703,7 +703,7 @@ def test_cluster_unused_before_fork_ignores_lock_held_in_parent(
 
     try:
         # When: The child runs a request.
-        result = cluster.execute(b"k", ping())
+        result = cluster.execute(b"k", ping)
     finally:
         release.set()
         holder.join()

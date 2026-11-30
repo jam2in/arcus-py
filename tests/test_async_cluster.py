@@ -96,8 +96,8 @@ async def test_execute_routes_to_key_owner_and_reuses_connection(
     owner = ArcusLocator([NODE_A, NODE_B]).get_node(b"k")
 
     # When: Two requests for the same key are executed.
-    first = await cluster.execute(b"k", ping())
-    second = await cluster.execute(b"k", ping())
+    first = await cluster.execute(b"k", ping)
+    second = await cluster.execute(b"k", ping)
 
     # Then: Discovery starts once and one connection to the owner is reused.
     assert first == second == b"PONG"
@@ -119,7 +119,7 @@ async def test_empty_node_list_fails_requests_without_reinitializing(
     # When / Then: Every request fails, but initialization succeeded once.
     for _ in range(2):
         with pytest.raises(ArcusConnectionError, match="no cache nodes"):
-            await cluster.execute(b"k", ping())
+            await cluster.execute(b"k", ping)
     create_discovery.assert_called_once()
     connect.assert_not_called()
 
@@ -134,12 +134,12 @@ async def test_missing_cache_list_fails_and_stops_discovery(
 
     # When / Then: The request fails and the discovery is stopped.
     with pytest.raises(ArcusConnectionError, match="Failed to load the cache list"):
-        await cluster.execute(b"k", ping())
+        await cluster.execute(b"k", ping)
     assert discovery.stopped
     connect.assert_not_called()
 
     # And: The next request initializes again.
-    assert await cluster.execute(b"k", ping()) == b"PONG"
+    assert await cluster.execute(b"k", ping) == b"PONG"
 
 
 async def test_concurrent_first_requests_share_initialization(
@@ -148,8 +148,8 @@ async def test_concurrent_first_requests_share_initialization(
     # Given: Two requests waiting for one blocked initialization.
     discovery = FakeDiscovery([NODE_A], block=True)
     cluster, create_discovery = make_cluster(discovery)
-    first = asyncio.create_task(cluster.execute(b"k", ping()))
-    second = asyncio.create_task(cluster.execute(b"k", ping()))
+    first = asyncio.create_task(cluster.execute(b"k", ping))
+    second = asyncio.create_task(cluster.execute(b"k", ping))
     await wait_entered(discovery)
 
     # When: Initialization completes.
@@ -169,8 +169,8 @@ async def test_cancelling_one_first_request_keeps_shared_initialization(
     # Given: Two requests waiting for one blocked initialization.
     discovery = FakeDiscovery([NODE_A], block=True)
     cluster, create_discovery = make_cluster(discovery)
-    first = asyncio.create_task(cluster.execute(b"k", ping()))
-    second = asyncio.create_task(cluster.execute(b"k", ping()))
+    first = asyncio.create_task(cluster.execute(b"k", ping))
+    second = asyncio.create_task(cluster.execute(b"k", ping))
     await wait_entered(discovery)
 
     # When: One request is cancelled, then initialization completes.
@@ -191,8 +191,8 @@ async def test_failed_initialization_is_shared_then_retried(
     error = ArcusConnectionError("ZooKeeper discovery startup failed")
     failing = FakeDiscovery([NODE_A], error=error, block=True)
     cluster, create_discovery = make_cluster(failing, FakeDiscovery([NODE_A]))
-    first = asyncio.create_task(cluster.execute(b"k", ping()))
-    second = asyncio.create_task(cluster.execute(b"k", ping()))
+    first = asyncio.create_task(cluster.execute(b"k", ping))
+    second = asyncio.create_task(cluster.execute(b"k", ping))
     await wait_entered(failing)
 
     # When: The initialization fails.
@@ -208,7 +208,7 @@ async def test_failed_initialization_is_shared_then_retried(
         assert result.__cause__ is error
 
     # And: A later request starts a new discovery and succeeds.
-    assert await cluster.execute(b"k", ping()) == b"PONG"
+    assert await cluster.execute(b"k", ping) == b"PONG"
     assert create_discovery.call_count == 2
 
 
@@ -219,14 +219,14 @@ async def test_broken_connection_is_replaced(
 ) -> None:
     # Given: A connection that breaks while reading the response.
     cluster, _ = make_cluster(FakeDiscovery([NODE_A]))
-    await cluster.execute(b"k", ping())
+    await cluster.execute(b"k", ping)
     reader = cast(MockType, opened[0]._reader)
     reader.readuntil.side_effect = ConnectionResetError()
 
     # When: A request fails on it, and another request follows.
     with pytest.raises(ArcusConnectionError):
-        await cluster.execute(b"k", ping())
-    result = await cluster.execute(b"k", ping())
+        await cluster.execute(b"k", ping)
+    result = await cluster.execute(b"k", ping)
 
     # Then: The broken connection is discarded and a new one is opened.
     assert result == b"PONG"
@@ -243,7 +243,7 @@ async def test_change_from_zookeeper_thread_applies_on_loop_thread(
     discovery = FakeDiscovery([NODE_A])
     cluster, _ = make_cluster(discovery)
     key = key_owned_by(NODE_B, [NODE_A, NODE_B])
-    await cluster.execute(key, ping())
+    await cluster.execute(key, ping)
     applied_on: list[int] = []
     apply_nodes = cluster._apply_nodes
 
@@ -255,7 +255,7 @@ async def test_change_from_zookeeper_thread_applies_on_loop_thread(
 
     # When: A second node is added from another thread, as the ZooKeeper watch does.
     await asyncio.to_thread(discovery.change, [NODE_A, NODE_B])
-    await cluster.execute(key, ping())
+    await cluster.execute(key, ping)
 
     # Then: The change is applied on the loop thread and the key moves.
     assert applied_on == [threading.get_ident()]
@@ -271,7 +271,7 @@ async def test_removed_node_closes_idle_connections(
     discovery = FakeDiscovery([NODE_A, NODE_B])
     cluster, _ = make_cluster(discovery)
     key = key_owned_by(NODE_B, [NODE_A, NODE_B])
-    await cluster.execute(key, ping())
+    await cluster.execute(key, ping)
 
     # When: The node is removed.
     discovery.change([NODE_A])
@@ -279,7 +279,7 @@ async def test_removed_node_closes_idle_connections(
 
     # Then: Its idle connection is closed and the key moves to the remaining node.
     assert opened[0].broken
-    await cluster.execute(key, ping())
+    await cluster.execute(key, ping)
     assert [call.args for call in connect.call_args_list] == [(NODE_B,), (NODE_A,)]
 
 
@@ -316,7 +316,7 @@ async def send_request_that_hangs(
     )
     cluster = AsyncCluster(CONFIG)
     key = key_owned_by(NODE_B, [NODE_A, NODE_B])
-    request = asyncio.create_task(cluster.execute(key, ping()))
+    request = asyncio.create_task(cluster.execute(key, ping))
 
     await asyncio.wait_for(connected.wait(), 1)
     loop = asyncio.get_running_loop()
@@ -387,7 +387,7 @@ async def test_aclose_stops_discovery_and_rejects_requests(
     # Given: A cluster with an idle connection.
     discovery = FakeDiscovery([NODE_A])
     cluster, create_discovery = make_cluster(discovery)
-    await cluster.execute(b"k", ping())
+    await cluster.execute(b"k", ping)
 
     # When: The cluster is closed.
     await cluster.close()
@@ -396,7 +396,7 @@ async def test_aclose_stops_discovery_and_rejects_requests(
     assert discovery.stopped
     assert opened[0].broken
     with pytest.raises(ArcusError, match="client is closed"):
-        await cluster.execute(b"k", ping())
+        await cluster.execute(b"k", ping)
     create_discovery.assert_called_once()
 
 
@@ -407,7 +407,7 @@ async def test_aclose_during_initialization_waits_and_stops_discovery(
     # Given: An initialization in progress.
     discovery = FakeDiscovery([NODE_A], block=True)
     cluster, _ = make_cluster(discovery)
-    request = asyncio.create_task(cluster.execute(b"k", ping()))
+    request = asyncio.create_task(cluster.execute(b"k", ping))
     await wait_entered(discovery)
 
     # When: The cluster is closed.
@@ -433,7 +433,7 @@ async def test_change_after_aclose_registers_nothing(
     # Given: A closed cluster.
     discovery = FakeDiscovery([NODE_A])
     cluster, _ = make_cluster(discovery)
-    await cluster.execute(b"k", ping())
+    await cluster.execute(b"k", ping)
     await cluster.close()
 
     # When: A late watch callback delivers a change.
@@ -448,11 +448,11 @@ async def test_change_after_aclose_registers_nothing(
 def test_other_event_loop_is_rejected(make_cluster: MakeCluster) -> None:
     # Given: A cluster used on one event loop.
     cluster, _ = make_cluster(FakeDiscovery([NODE_A]))
-    asyncio.run(cluster.execute(b"k", ping()))
+    asyncio.run(cluster.execute(b"k", ping))
 
     # When / Then: Another event loop cannot use or close it.
     with pytest.raises(RuntimeError, match="different event loop"):
-        asyncio.run(cluster.execute(b"k", ping()))
+        asyncio.run(cluster.execute(b"k", ping))
     with pytest.raises(RuntimeError, match="different event loop"):
         asyncio.run(cluster.close())
 
@@ -461,7 +461,7 @@ def test_change_after_loop_closed_is_ignored(make_cluster: MakeCluster) -> None:
     # Given: A cluster whose event loop has finished without aclose().
     discovery = FakeDiscovery([NODE_A])
     cluster, _ = make_cluster(discovery)
-    asyncio.run(cluster.execute(b"k", ping()))
+    asyncio.run(cluster.execute(b"k", ping))
 
     # When / Then: A later watch callback does not raise.
     discovery.change([NODE_A, NODE_B])

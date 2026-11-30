@@ -1,6 +1,6 @@
 """Vector command requests and response parsing, and the handle on an index."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
@@ -108,11 +108,14 @@ def _create(index: bytes, options: VectorOptions) -> Exchange[bool]:
     raise_unexpected(line)
 
 
-def prepare_vop_create(index: bytes, options: VectorOptions) -> Exchange[bool]:
+def prepare_vop_create(
+    index: bytes,
+    options: VectorOptions,
+) -> Callable[[], Exchange[bool]]:
     """Check the options are VectorOptions, which validate themselves."""
     if not isinstance(options, VectorOptions):
         raise TypeError(f"Options must be VectorOptions, not {type(options).__name__}")
-    return _create(index, options)
+    return lambda: _create(index, options)
 
 
 def _upsert(
@@ -142,12 +145,12 @@ def prepare_vop_upsert(
     vkey: str,
     vector: Sequence[float] | bytes,
     meta: dict[str, Any] | None,
-) -> Exchange[bool]:
+) -> Callable[[], Exchange[bool]]:
     """Validate and encode the element before the exchange starts."""
     key_bytes = encode_vkey(vkey)
     vector_bytes = encode_vector(vector)
     meta_bytes = encode_meta(meta)
-    return _upsert(index, key_bytes, vector_bytes, meta_bytes)
+    return lambda: _upsert(index, key_bytes, vector_bytes, meta_bytes)
 
 
 SearchResult = tuple[str, float, dict[str, Any] | None]
@@ -247,17 +250,21 @@ def prepare_vop_search(
     count: int,
     filter: str | None,
     with_meta: bool,
-) -> Exchange[list[SearchResult] | None]:
+) -> Callable[[], Exchange[list[SearchResult] | None]]:
     """Validate and encode the search before the exchange starts."""
     validate_int("Count", count, COUNT_RANGE)
     filter_bytes = encode_filter(filter)
 
     if isinstance(query, str):
         vkey_bytes = encode_vkey(query)
-        return _search_by_vkey(index, vkey_bytes, count, filter_bytes, with_meta)
+        return lambda: _search_by_vkey(
+            index, vkey_bytes, count, filter_bytes, with_meta
+        )
     else:
         vector_bytes = encode_vector(query)
-        return _search_by_vector(index, vector_bytes, count, filter_bytes, with_meta)
+        return lambda: _search_by_vector(
+            index, vector_bytes, count, filter_bytes, with_meta
+        )
 
 
 def _delete(index: bytes, vkey: bytes) -> Exchange[bool]:
@@ -272,10 +279,13 @@ def _delete(index: bytes, vkey: bytes) -> Exchange[bool]:
     raise_unexpected(line)
 
 
-def prepare_vop_delete(index: bytes, vkey: str) -> Exchange[bool]:
+def prepare_vop_delete(
+    index: bytes,
+    vkey: str,
+) -> Callable[[], Exchange[bool]]:
     """Validate and encode the vkey before the exchange starts."""
     vkey_bytes = encode_vkey(vkey)
-    return _delete(index, vkey_bytes)
+    return lambda: _delete(index, vkey_bytes)
 
 
 def _drop(index: bytes) -> Exchange[bool]:
@@ -290,8 +300,8 @@ def _drop(index: bytes) -> Exchange[bool]:
     raise_unexpected(line)
 
 
-def prepare_vop_drop(index: bytes) -> Exchange[bool]:
-    return _drop(index)
+def prepare_vop_drop(index: bytes) -> Callable[[], Exchange[bool]]:
+    return lambda: _drop(index)
 
 
 class Vector:
