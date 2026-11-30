@@ -415,7 +415,7 @@ async def test_execute_on_broken_connection_sends_nothing(
 
     # When: An exchange is executed.
     with pytest.raises(ArcusConnectionError):
-        await connection.execute(prepare_get(b"k", T))
+        await connection.execute(prepare_get(b"k", T)())
 
     # Then: Nothing is sent.
     writer.write.assert_not_called()
@@ -448,7 +448,7 @@ async def test_execute_partial_response_timeout_closes_socket() -> None:
     loop = asyncio.get_running_loop()
 
     with peer:
-        executing = asyncio.create_task(connection.execute(prepare_get(b"k", T)))
+        executing = asyncio.create_task(connection.execute(prepare_get(b"k", T)()))
         assert await loop.sock_recv(peer, 64) == b"get k\r\n"
         await loop.sock_sendall(peer, b'VALUE k 0 3\r\n"v')
 
@@ -467,7 +467,7 @@ async def test_cancel_after_send_closes_socket() -> None:
     loop = asyncio.get_running_loop()
 
     with peer:
-        executing = asyncio.create_task(connection.execute(prepare_get(b"k", T)))
+        executing = asyncio.create_task(connection.execute(prepare_get(b"k", T)()))
         assert await loop.sock_recv(peer, 64) == b"get k\r\n"
 
         # When: The task is cancelled.
@@ -486,7 +486,7 @@ async def test_abort_wakes_blocked_execute() -> None:
     loop = asyncio.get_running_loop()
 
     with peer:
-        executing = asyncio.create_task(connection.execute(prepare_get(b"k", T)))
+        executing = asyncio.create_task(connection.execute(prepare_get(b"k", T)()))
         assert await loop.sock_recv(peer, 64) == b"get k\r\n"
 
         # When: Another task aborts the connection.

@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import copy
+from collections.abc import Callable
 from typing import TypeVar
 
 from arcus._cluster.discovery import ArcusDiscovery
@@ -44,8 +45,12 @@ class AsyncCluster:
         self._routing: Routing[AsyncConnectionPool] | None = None
         self._closed = False
 
-    async def execute(self, key: bytes, exchange: Exchange[T]) -> T:
-        """Run the exchange on a connection to the node that owns the key."""
+    async def execute(
+        self,
+        key: bytes,
+        create_exchange: Callable[[], Exchange[T]],
+    ) -> T:
+        """Run a new exchange on a connection to the node that owns the key."""
         self._raise_if_closed()
         self._bind_loop()
         routing = self._routing
@@ -55,7 +60,7 @@ class AsyncCluster:
 
         connection = await pool.acquire()
         try:
-            return await connection.execute(exchange)
+            return await connection.execute(create_exchange())
         except (ArcusConnectionError, ArcusOperationTimeoutError) as error:
             if self._closed:
                 raise ArcusError("client is closed") from error
