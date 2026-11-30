@@ -56,7 +56,7 @@ class AsyncCluster:
         routing = self._routing
         if routing is None:
             routing = await self._initialize()
-        pool = routing.pool_for(key)
+        pool = routing.pools[routing.group_for(key).master]
 
         connection = await pool.acquire()
         try:
