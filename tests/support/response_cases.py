@@ -36,35 +36,35 @@ class Case:
 
 
 def _get() -> Exchange[object]:
-    return prepare_get(b"k", T)
+    return prepare_get(b"k", T)()
 
 
 def _set() -> Exchange[object]:
-    return prepare_set(b"k", "v", 0, T)
+    return prepare_set(b"k", "v", 0, T)()
 
 
 def _vop_create() -> Exchange[object]:
-    return prepare_vop_create(b"k", VectorOptions(dim=3))
+    return prepare_vop_create(b"k", VectorOptions(dim=3))()
 
 
 def _vop_upsert() -> Exchange[object]:
-    return prepare_vop_upsert(b"k", "v", [1.0], None)
+    return prepare_vop_upsert(b"k", "v", [1.0], None)()
 
 
 def _vop_search() -> Exchange[object]:
-    return prepare_vop_search(b"k", "v", 2, None, False)
+    return prepare_vop_search(b"k", "v", 2, None, False)()
 
 
 def _vop_search_with_meta() -> Exchange[object]:
-    return prepare_vop_search(b"k", "v", 2, None, True)
+    return prepare_vop_search(b"k", "v", 2, None, True)()
 
 
 def _vop_delete() -> Exchange[object]:
-    return prepare_vop_delete(b"k", "v")
+    return prepare_vop_delete(b"k", "v")()
 
 
 def _vop_drop() -> Exchange[object]:
-    return prepare_vop_drop(b"k")
+    return prepare_vop_drop(b"k")()
 
 
 def _flush_all() -> Exchange[object]:

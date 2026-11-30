@@ -25,7 +25,7 @@ from arcus._validation import MAX_VKEY_LENGTH
 
 
 def _create(dim: int = 3, **options: Any) -> bytes:
-    exchange = prepare_vop_create(b"idx", VectorOptions(dim=dim, **options))
+    exchange = prepare_vop_create(b"idx", VectorOptions(dim=dim, **options))()
     _, sent = drive(exchange, b"CREATED\r\n")
     return sent
 
@@ -138,7 +138,7 @@ def _upsert(
     vector: Sequence[float] | bytes = (1.0, -2.5),
     meta: dict[str, Any] | None = None,
 ) -> bytes:
-    exchange = prepare_vop_upsert(b"idx", key, vector, meta)
+    exchange = prepare_vop_upsert(b"idx", key, vector, meta)()
     _, sent = drive(exchange, b"STORED\r\n")
     return sent
 
@@ -248,7 +248,7 @@ def _search(
     filter: str | None = None,
     with_meta: bool = False,
 ) -> bytes:
-    exchange = prepare_vop_search(b"idx", query, count, filter, with_meta)
+    exchange = prepare_vop_search(b"idx", query, count, filter, with_meta)()
     _, sent = drive(exchange, b"VECTORS 0\r\nEND\r\n")
     return sent
 
@@ -335,7 +335,7 @@ def test_invalid_search_is_rejected_before_iteration(
 
 def test_delete_request_bytes() -> None:
     # Given / When: A delete exchange is driven.
-    _, sent = drive(prepare_vop_delete(b"idx", "v"), b"DELETED\r\n")
+    _, sent = drive(prepare_vop_delete(b"idx", "v")(), b"DELETED\r\n")
 
     # Then: The index and vkey are sent on the command line.
     assert sent == b"vop delete idx v\r\n"
@@ -363,7 +363,7 @@ def test_invalid_delete_is_rejected_before_iteration(
 
 def test_drop_request_bytes() -> None:
     # Given / When: A drop exchange is driven.
-    _, sent = drive(prepare_vop_drop(b"idx"), b"DROPPED\r\n")
+    _, sent = drive(prepare_vop_drop(b"idx")(), b"DROPPED\r\n")
 
     # Then: Only the index is sent on the command line.
     assert sent == b"vop drop idx\r\n"

@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 import pytest
 from support.drive import drive
 from support.response_cases import CASES, Case
@@ -5,7 +7,16 @@ from support.response_cases import CASES, Case
 from arcus import ArcusConnectionError
 from arcus._command.flush import prepare_flush
 from arcus._command.kv import prepare_get, prepare_set
+from arcus._command.vector import (
+    VectorOptions,
+    prepare_vop_create,
+    prepare_vop_delete,
+    prepare_vop_drop,
+    prepare_vop_search,
+    prepare_vop_upsert,
+)
 from arcus._protocol.framing import read_data_block
+from arcus._protocol.request import Exchange
 from arcus._validation import (
     MAX_EXPTIME,
     MAX_KEY_LENGTH,
@@ -21,7 +32,7 @@ T = ArcusTranscoder()
 
 def test_get_request_bytes() -> None:
     # Given: A get exchange for a key.
-    exchange = prepare_get(b"k", T)
+    exchange = prepare_get(b"k", T)()
 
     # When: The exchange is driven.
     _, sent = drive(exchange, b"END\r\n")
@@ -32,7 +43,7 @@ def test_get_request_bytes() -> None:
 
 def test_set_request_bytes() -> None:
     # Given: A set exchange with an expiration time.
-    exchange = prepare_set(b"k", "v", 10, T)
+    exchange = prepare_set(b"k", "v", 10, T)()
 
     # When: The exchange is driven.
     _, sent = drive(exchange, b"STORED\r\n")
@@ -41,13 +52,52 @@ def test_set_request_bytes() -> None:
     assert sent == b'set k 0 10 3\r\n"v"\r\n'
 
 
+@pytest.mark.parametrize(
+    ("create_exchange", "response"),
+    [
+        pytest.param(prepare_get(b"k", T), b"END\r\n", id="get"),
+        pytest.param(prepare_set(b"k", {"a": 1}, 10, T), b"STORED\r\n", id="set"),
+        pytest.param(prepare_flush(b"p", 0), b"OK\r\n", id="flush"),
+        pytest.param(
+            prepare_vop_create(b"k", VectorOptions(dim=3)),
+            b"CREATED\r\n",
+            id="vop_create",
+        ),
+        pytest.param(
+            prepare_vop_upsert(b"k", "v", [1.0], {"n": 1}),
+            b"STORED\r\n",
+            id="vop_upsert",
+        ),
+        pytest.param(
+            prepare_vop_search(b"k", [1.0], 2, None, True),
+            b"VECTORS 0\r\nEND\r\n",
+            id="vop_search",
+        ),
+        pytest.param(prepare_vop_delete(b"k", "v"), b"DELETED\r\n", id="vop_delete"),
+        pytest.param(prepare_vop_drop(b"k"), b"DROPPED\r\n", id="vop_drop"),
+    ],
+)
+def test_factory_sends_the_same_request_each_time(
+    create_exchange: Callable[[], Exchange[object]],
+    response: bytes,
+) -> None:
+    # Given: An exchange factory made once.
+
+    # When: Two exchanges from the factory are driven.
+    _, first = drive(create_exchange(), response)
+    _, second = drive(create_exchange(), response)
+
+    # Then: Both send the same request, so a retry can repeat it.
+    assert first == second
+
+
 def test_max_length_key_is_accepted() -> None:
     # Given: A key of exactly the maximum length.
     key = "k" * MAX_KEY_LENGTH
 
     # When: The key is validated and a get exchange is driven.
     validate_key(key)
-    _, sent = drive(prepare_get(key.encode(), T), b"END\r\n")
+    _, sent = drive(prepare_get(key.encode(), T)(), b"END\r\n")
 
     # Then: The full key is sent.
     assert sent == b"get " + key.encode() + b"\r\n"
@@ -90,7 +140,7 @@ def test_none_value_is_rejected_before_iteration() -> None:
 )
 def test_exptime_bounds_are_accepted(exptime: int, sent_exptime: bytes) -> None:
     # Given: An exptime at either end of the range the server accepts.
-    exchange = prepare_set(b"k", "v", exptime, T)
+    exchange = prepare_set(b"k", "v", exptime, T)()
 
     # When: The exchange is driven.
     _, sent = drive(exchange, b"STORED\r\n")

@@ -1,5 +1,6 @@
 """Key-value command requests and response parsing."""
 
+from collections.abc import Callable
 from typing import Final
 
 from arcus._protocol.framing import CRLF, read_data_block
@@ -52,8 +53,8 @@ def _get(key: bytes, transcoder: ArcusTranscoder) -> Exchange[object | None]:
 def prepare_get(
     key: bytes,
     transcoder: ArcusTranscoder,
-) -> Exchange[object | None]:
-    return _get(key, transcoder)
+) -> Callable[[], Exchange[object | None]]:
+    return lambda: _get(key, transcoder)
 
 
 def _set(key: bytes, exptime: int, data: bytes) -> Exchange[bool]:
@@ -74,7 +75,8 @@ def prepare_set(
     value: object,
     exptime: int,
     transcoder: ArcusTranscoder,
-) -> Exchange[bool]:
+) -> Callable[[], Exchange[bool]]:
     """Validate the exptime and encode the value before the exchange starts."""
     validate_exptime(exptime)
-    return _set(key, exptime, transcoder.encode(value))
+    data = transcoder.encode(value)
+    return lambda: _set(key, exptime, data)
