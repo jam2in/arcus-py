@@ -246,6 +246,13 @@ CASES: list[Case] = [
     ),
     Case("error", _set, b"ERROR\r\n", error=ArcusError),
     Case(
+        "switchover",
+        _set,
+        b"SWITCHOVER 127.0.0.1:11212\r\n",
+        error=ArcusConnectionError,
+    ),
+    Case("repl_slave", _set, b"REPL_SLAVE\r\n", error=ArcusConnectionError),
+    Case(
         "unknown_line",
         _set,
         b"WHAT\r\n",
