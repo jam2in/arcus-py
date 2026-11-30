@@ -13,6 +13,9 @@ from arcus.exceptions import ArcusConnectionError
 # A master and at most two slaves.
 _MAX_GROUP_SIZE: Final = 3
 
+_REPL_CACHE_LIST: Final = "/arcus_repl/cache_list"
+_CACHE_LIST: Final = "/arcus/cache_list"
+
 
 def _is_valid_address(address: str) -> bool:
     host, _, port = address.rpartition(":")
@@ -95,13 +98,15 @@ class ArcusDiscovery:
         service_code: str,
         timeout: float = 10.0,
     ) -> None:
-        self._path: str = f"/arcus/cache_list/{service_code}"
+        self._service_code: str = service_code
         self._client: KazooClient = KazooClient(hosts=zk_hosts)
         self._timeout: float = timeout
         self._closed: bool = False
 
         # Assigned in start() before registering the watch.
         self._on_change: Callable[[CacheList], None]
+        self._path: str
+        self._parse: Callable[[list[str]], CacheList]
 
     def start(self, on_change: Callable[[CacheList], None]) -> None:
         """
@@ -115,8 +120,7 @@ class ArcusDiscovery:
 
         try:
             self._client.start(timeout=self._timeout)
-            if self._client.exists(self._path) is None:
-                raise NoNodeError
+            self._path, self._parse = self._find_cache_list()
             ChildrenWatch(self._client, path=self._path, func=self._handle_children)
         except BaseException as error:
             self._closed = True
@@ -129,7 +133,7 @@ class ArcusDiscovery:
 
             if isinstance(error, NoNodeError):
                 raise ArcusConnectionError(
-                    f"service path not found: {self._path}"
+                    f"service code not found: {self._service_code}"
                 ) from error
 
             if isinstance(error, (KazooException, OSError)):
@@ -143,12 +147,30 @@ class ArcusDiscovery:
         self._closed = True
         self._cleanup()
 
+    def _find_cache_list(self) -> tuple[str, Callable[[list[str]], CacheList]]:
+        """
+        Return the cache list path and its parser.
+
+        The replication list comes first, if it exists.
+        Raise NoNodeError if the service code is not found in either path.
+        """
+        repl_path = f"{_REPL_CACHE_LIST}/{self._service_code}"
+        if self._client.exists(repl_path) is not None:
+            logger.info(f"Found Arcus replication cluster: {repl_path}")
+            return repl_path, parse_repl_cache_list
+
+        path = f"{_CACHE_LIST}/{self._service_code}"
+        if self._client.exists(path) is None:
+            raise NoNodeError
+        logger.info(f"Found Arcus cluster: {path}")
+        return path, parse_cache_list
+
     def _handle_children(self, children: list[str]) -> bool:
         if self._closed:
             return False
 
         try:
-            self._on_change(parse_cache_list(children))
+            self._on_change(self._parse(children))
         except Exception:
             logger.exception("Failed to update cache nodes")
 
