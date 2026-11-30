@@ -11,10 +11,14 @@ def cache_list_of(addresses: list[str]) -> CacheList:
     return CacheList({address: Shard(address, address) for address in addresses})
 
 
+def _as_cache_list(nodes: list[str] | CacheList) -> CacheList:
+    return nodes if isinstance(nodes, CacheList) else cache_list_of(nodes)
+
+
 class FakeDiscovery:
     def __init__(
         self,
-        nodes: list[str] | None,
+        nodes: list[str] | CacheList | None,
         *,
         error: BaseException | None = None,
         block: bool = False,
@@ -38,12 +42,12 @@ class FakeDiscovery:
             raise self.error
         # Like ChildrenWatch, deliver the first list before returning.
         if self.nodes is not None:
-            on_change(cache_list_of(self.nodes))
+            on_change(_as_cache_list(self.nodes))
 
     def stop(self) -> None:
         self.stopped = True
 
-    def change(self, nodes: list[str]) -> None:
+    def change(self, nodes: list[str] | CacheList) -> None:
         """Deliver a node list change the way the ZooKeeper watch would."""
         assert self._on_change is not None
-        self._on_change(cache_list_of(nodes))
+        self._on_change(_as_cache_list(nodes))

@@ -12,7 +12,6 @@ class Shard:
 
     name: str
     master: str
-    # TODO: Use the slaves to find the new master on a SWITCHOVER or REPL_SLAVE reply.
     slaves: tuple[str, ...] = ()
 
 

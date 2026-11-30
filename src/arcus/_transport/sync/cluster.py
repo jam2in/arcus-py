@@ -5,10 +5,11 @@ from threading import Lock
 from typing import TypeVar
 
 from arcus._cluster.discovery import ArcusDiscovery
-from arcus._cluster.routing import Routing
+from arcus._cluster.routing import Destination, Routing
 from arcus._cluster.shard import CacheList
 from arcus._config import ClientConfig
 from arcus._protocol.request import Exchange
+from arcus._protocol.status import Redirected
 from arcus._transport.sync.connection import SyncConnection
 from arcus._transport.sync.pool import SyncConnectionPool
 from arcus.exceptions import (
@@ -42,32 +43,34 @@ class SyncCluster:
 
     def execute(self, key: bytes, create_exchange: Callable[[], Exchange[T]]) -> T:
         """Run a new exchange on a connection to the node that owns the key."""
-        pool = self._current_routing().pool_for(key)
-        return self._run(pool, create_exchange)
+        destination = self._current_routing().destination_for(key)
+        return self._run_following_redirect(destination, create_exchange)
 
     def execute_all(self, create_exchange: Callable[[], Exchange[T]]) -> list[T]:
         """
-        Run a new exchange on every node, one node at a time.
+        Run a new exchange on the master of every shard, one at a time.
 
         A failing node does not stop the run. Once every node has run,
         the errors are raised together, each noted with its node.
         """
-        pools = self._current_routing().pools
-        if not pools:
+        destinations = self._current_routing().master_destinations()
+        if not destinations:
             raise ArcusConnectionError("no cache nodes available")
 
         results: list[T] = []
         errors: list[ArcusError] = []
-        for address, pool in pools.items():
+        for destination in destinations:
             try:
-                results.append(self._run(pool, create_exchange))
+                results.append(
+                    self._run_following_redirect(destination, create_exchange)
+                )
             except ArcusError as error:
-                error.add_note(f"Cache node: {address}")
+                error.add_note(f"Cache node: {destination.address}")
                 errors.append(error)
 
         if errors:
             raise ArcusErrorGroup(
-                f"Failed on {len(errors)} of {len(pools)} cache nodes", errors
+                f"Failed on {len(errors)} of {len(destinations)} cache nodes", errors
             )
         return results
 
@@ -82,6 +85,33 @@ class SyncCluster:
         if routing is None:
             routing = self._initialize()
         return routing
+
+    def _run_following_redirect(
+        self,
+        destination: Destination[SyncConnectionPool],
+        create_exchange: Callable[[], Exchange[T]],
+    ) -> T:
+        """
+        Run a new exchange at the destination, and follow one redirect if needed.
+
+        A node that redirects did not process the request,
+        so sending it again is safe.
+        """
+        try:
+            return self._run(destination.pool, create_exchange)
+        except Redirected as redirect:
+            target = destination.redirect(redirect.address)
+            if target is None:
+                raise ArcusConnectionError(
+                    f"Cannot follow the redirect from {destination.address}"
+                ) from redirect
+
+        try:
+            return self._run(target, create_exchange)
+        except Redirected as redirect:
+            raise ArcusConnectionError(
+                f"Cannot follow the second redirect from {destination.address}"
+            ) from redirect
 
     def _run(
         self,

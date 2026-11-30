@@ -21,6 +21,7 @@ from arcus._command.vector import (
     prepare_vop_upsert,
 )
 from arcus._protocol.request import Exchange
+from arcus._protocol.status import Redirected
 from arcus.transcoder import ArcusTranscoder
 
 T = ArcusTranscoder()
@@ -32,7 +33,7 @@ class Case:
     make: Callable[[], Exchange[object]]
     response: bytes
     result: object = None
-    error: type[ArcusError] | None = None
+    error: type[Exception] | None = None
 
 
 def _get() -> Exchange[object]:
@@ -249,9 +250,9 @@ CASES: list[Case] = [
         "switchover",
         _set,
         b"SWITCHOVER 127.0.0.1:11212\r\n",
-        error=ArcusConnectionError,
+        error=Redirected,
     ),
-    Case("repl_slave", _set, b"REPL_SLAVE\r\n", error=ArcusConnectionError),
+    Case("repl_slave", _set, b"REPL_SLAVE\r\n", error=Redirected),
     Case(
         "unknown_line",
         _set,
