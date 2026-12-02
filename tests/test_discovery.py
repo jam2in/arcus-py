@@ -12,10 +12,12 @@ from support.fake_discovery import cache_list_of
 
 from arcus import ArcusConnectionError
 from arcus._cluster.discovery import ArcusDiscovery
+from arcus._cluster.shard import CacheList, Shard
 
 ZK_HOSTS = "127.0.0.1:2181,127.0.0.1:2182,127.0.0.1:2183"
 SERVICE_CODE = "test"
 SERVICE_PATH = "/arcus/cache_list/test"
+REPL_SERVICE_PATH = "/arcus_repl/cache_list/test"
 
 EXPECTED_ADDRESSES = [
     "127.0.0.1:11211",
@@ -39,7 +41,12 @@ def _state_listener(zk_client: MockType) -> Callable[[str], None]:
 
 
 @pytest.fixture
-def zk_client(mocker: MockerFixture) -> MockType:
+def zk_paths() -> set[str]:
+    return {SERVICE_PATH}
+
+
+@pytest.fixture
+def zk_client(mocker: MockerFixture, zk_paths: set[str]) -> MockType:
     client_class = mocker.patch(
         "arcus._cluster.discovery.KazooClient",
         autospec=True,
@@ -51,6 +58,7 @@ def zk_client(mocker: MockerFixture) -> MockType:
     client.handler.lock_object.side_effect = threading.Lock
     client.handler.spawn.side_effect = _call
     client.retry = mocker.Mock(side_effect=_call)
+    client.exists.side_effect = lambda path: mocker.Mock() if path in zk_paths else None
     client.get_children.return_value = [
         "127.0.0.1:11213-cache3",
         "127.0.0.1:11211-cache1",
@@ -78,12 +86,41 @@ def test_start_notifies_initial_cache_nodes(
 
         # Then: It notifies the consumer of the cache nodes before returning.
         on_change.assert_called_once_with(cache_list_of(EXPECTED_ADDRESSES))
-        zk_client.exists.assert_called_once_with(SERVICE_PATH)
         zk_client.get_children.assert_called_once_with(
             SERVICE_PATH,
             mocker.ANY,
         )
         zk_client.add_listener.assert_called_once()
+    finally:
+        discovery.stop()
+
+
+def test_start_prefers_replication_cache_list(
+    mocker: MockerFixture,
+    zk_client: MockType,
+    zk_paths: set[str],
+    on_change: MockType,
+) -> None:
+    # Given: The service has both cache lists, the replication one with a group.
+    zk_paths.add(REPL_SERVICE_PATH)
+    zk_client.get_children.return_value = [
+        "g0^M^127.0.0.1:11211-cache1",
+        "g0^S^127.0.0.1:11212-cache2",
+    ]
+    discovery = ArcusDiscovery(ZK_HOSTS, SERVICE_CODE)
+
+    try:
+        # When: Discovery starts.
+        discovery.start(on_change)
+
+        # Then: It watches the replication list and passes its groups.
+        zk_client.get_children.assert_called_once_with(
+            REPL_SERVICE_PATH,
+            mocker.ANY,
+        )
+        on_change.assert_called_once_with(
+            CacheList({"g0": Shard("g0", "127.0.0.1:11211", ("127.0.0.1:11212",))})
+        )
     finally:
         discovery.stop()
 
@@ -257,6 +294,7 @@ def test_watch_applies_next_change_after_callback_failure(
 )
 def test_start_failure_cleans_up(
     zk_client: MockType,
+    zk_paths: set[str],
     on_change: MockType,
     stage: str,
     error: Exception | None,
@@ -267,7 +305,7 @@ def test_start_failure_cleans_up(
     if stage == "connect":
         zk_client.start.side_effect = error
     elif stage == "exists":
-        zk_client.exists.return_value = None
+        zk_paths.clear()
     else:
         zk_client.get_children.side_effect = error
 
