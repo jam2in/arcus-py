@@ -396,7 +396,7 @@ def test_execute_rejects_trailing_data(
 
     # When: The exchange is executed.
     with pytest.raises(ArcusConnectionError):
-        connection.execute(prepare_get(b"k", T))
+        connection.execute(prepare_get(b"k", T)())
 
     # Then: The connection is discarded so the next request cannot read them.
     assert connection.broken
@@ -435,7 +435,7 @@ def test_execute_on_broken_connection_sends_nothing(
 
     # When: An exchange is executed.
     with pytest.raises(ArcusConnectionError):
-        connection.execute(prepare_get(b"k", T))
+        connection.execute(prepare_get(b"k", T)())
 
     # Then: Nothing is sent.
     sock.sendall.assert_not_called()
@@ -474,7 +474,7 @@ def test_abort_wakes_blocked_execute() -> None:
     connection = SyncConnection(ADDRESS, client)
 
     with peer, ThreadPoolExecutor(1) as executor:
-        executing = executor.submit(connection.execute, prepare_get(b"k", T))
+        executing = executor.submit(connection.execute, prepare_get(b"k", T)())
         assert peer.recv(64) == b"get k\r\n"
 
         # When: Another thread aborts the connection.

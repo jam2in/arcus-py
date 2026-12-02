@@ -40,10 +40,10 @@ class SyncCluster:
         self._routing: Routing[SyncConnectionPool] | None = None
         self._closed = False
 
-    def execute(self, key: bytes, exchange: Exchange[T]) -> T:
-        """Run the exchange on a connection to the node that owns the key."""
+    def execute(self, key: bytes, create_exchange: Callable[[], Exchange[T]]) -> T:
+        """Run a new exchange on a connection to the node that owns the key."""
         pool = self._current_routing().pool_for(key)
-        return self._run(pool, exchange)
+        return self._run(pool, create_exchange)
 
     def execute_all(self, create_exchange: Callable[[], Exchange[T]]) -> list[T]:
         """
@@ -60,7 +60,7 @@ class SyncCluster:
         errors: list[ArcusError] = []
         for address, pool in pools.items():
             try:
-                results.append(self._run(pool, create_exchange()))
+                results.append(self._run(pool, create_exchange))
             except ArcusError as error:
                 error.add_note(f"Cache node: {address}")
                 errors.append(error)
@@ -83,11 +83,15 @@ class SyncCluster:
             routing = self._initialize()
         return routing
 
-    def _run(self, pool: SyncConnectionPool, exchange: Exchange[T]) -> T:
-        """Run the exchange on a connection from the pool."""
+    def _run(
+        self,
+        pool: SyncConnectionPool,
+        create_exchange: Callable[[], Exchange[T]],
+    ) -> T:
+        """Run a new exchange on a connection from the pool."""
         connection = pool.acquire()
         try:
-            return connection.execute(exchange)
+            return connection.execute(create_exchange())
         except (ArcusConnectionError, ArcusOperationTimeoutError) as error:
             if self._closed:
                 raise ArcusError("client is closed") from error
