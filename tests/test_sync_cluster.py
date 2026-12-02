@@ -18,13 +18,17 @@ from arcus import (
 )
 from arcus._cluster.locator import ArcusLocator
 from arcus._cluster.routing import Routing
+from arcus._cluster.shard import CacheList, Shard
 from arcus._config import ClientConfig
 from arcus._protocol.request import Exchange, ReadLine, Write
+from arcus._protocol.status import raise_unexpected
 from arcus._transport.sync.cluster import SyncCluster
 from arcus._transport.sync.connection import SyncConnection
 
 NODE_A = "127.0.0.1:11211"
 NODE_B = "127.0.0.1:11212"
+NODE_C = "127.0.0.1:11213"
+NODE_D = "127.0.0.1:11214"
 CONFIG = ClientConfig("127.0.0.1:2181", "test")
 # Long enough for a waiting thread to block before the main thread acts.
 SETTLE = 0.05
@@ -44,10 +48,21 @@ def opened() -> list[SyncConnection]:
 
 
 @pytest.fixture
-def connect(mocker: MockerFixture, opened: list[SyncConnection]) -> MockType:
+def replies() -> dict[str, Callable[[], bytes]]:
+    """What each node sends back instead of PONG, by address."""
+    return {}
+
+
+@pytest.fixture
+def connect(
+    mocker: MockerFixture,
+    opened: list[SyncConnection],
+    replies: dict[str, Callable[[], bytes]],
+) -> MockType:
     def open_connection(address: str, **_: float) -> SyncConnection:
         sock = mocker.Mock(spec=socket.socket)
-        sock.recv.return_value = b"PONG\r\n"
+        reply = replies.get(address, lambda: b"PONG\r\n")
+        sock.recv.side_effect = lambda _: reply()
         connection = SyncConnection(address, sock)
         opened.append(connection)
         return connection
@@ -711,3 +726,143 @@ def test_cluster_unused_before_fork_ignores_lock_held_in_parent(
     # Then: The child initializes the cluster with its own lock.
     assert result == b"PONG"
     create_discovery.assert_called_once()
+
+
+def write() -> Exchange[bytes]:
+    """Like a write command: any reply but PONG goes to raise_unexpected."""
+    yield Write(b"write\r\n")
+    line = yield ReadLine()
+    if line != b"PONG":
+        raise_unexpected(line)
+    return line
+
+
+def one_group() -> CacheList:
+    return CacheList({"g0": Shard("g0", NODE_A, (NODE_B,))})
+
+
+def two_groups() -> CacheList:
+    return CacheList(
+        {"g0": Shard("g0", NODE_A, (NODE_B,)), "g1": Shard("g1", NODE_C, (NODE_D,))}
+    )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param(f"REPL_SLAVE {NODE_B}", id="repl-slave"),
+        pytest.param(f"SWITCHOVER {NODE_B}", id="switchover"),
+        pytest.param("SWITCHOVER", id="switchover-without-address"),
+    ],
+)
+def test_switchover_reply_is_followed_to_the_slave(
+    connect: MockType,
+    make_cluster: MakeCluster,
+    opened: list[SyncConnection],
+    replies: dict[str, Callable[[], bytes]],
+    reply: str,
+) -> None:
+    # Given: A group whose master has handed over to its slave.
+    replies[NODE_A] = lambda: f"{reply}\r\n".encode()
+    cluster, _ = make_cluster(FakeDiscovery(one_group()))
+
+    # When: A request goes to the old master.
+    result = cluster.execute(b"k", write)
+
+    # Then: It is sent once more to the slave, and the old connection is dropped.
+    assert result == b"PONG"
+    assert [call.args for call in connect.call_args_list] == [(NODE_A,), (NODE_B,)]
+    assert opened[0].broken
+
+
+def test_unknown_new_master_fails(
+    connect: MockType,
+    make_cluster: MakeCluster,
+    replies: dict[str, Callable[[], bytes]],
+) -> None:
+    # Given: A master that names a node outside its group.
+    replies[NODE_A] = lambda: f"REPL_SLAVE {NODE_C}\r\n".encode()
+    cluster, _ = make_cluster(FakeDiscovery(one_group()))
+
+    # When / Then: The request fails without being sent again, as in Java.
+    with pytest.raises(ArcusConnectionError, match="Cannot follow the redirect"):
+        cluster.execute(b"k", write)
+    assert [call.args for call in connect.call_args_list] == [(NODE_A,)]
+
+
+def test_second_redirect_fails(
+    connect: MockType,
+    make_cluster: MakeCluster,
+    replies: dict[str, Callable[[], bytes]],
+) -> None:
+    # Given: A new master that also replies the master changed.
+    replies[NODE_A] = lambda: f"REPL_SLAVE {NODE_B}\r\n".encode()
+    replies[NODE_B] = lambda: f"REPL_SLAVE {NODE_A}\r\n".encode()
+    cluster, _ = make_cluster(FakeDiscovery(one_group()))
+
+    # When / Then: The request is sent again only once.
+    with pytest.raises(ArcusConnectionError, match="second redirect"):
+        cluster.execute(b"k", write)
+    assert [call.args for call in connect.call_args_list] == [(NODE_A,), (NODE_B,)]
+
+
+def test_execute_all_runs_on_masters_and_follows_a_switchover(
+    connect: MockType,
+    make_cluster: MakeCluster,
+    replies: dict[str, Callable[[], bytes]],
+) -> None:
+    # Given: Two groups, and g0's master has handed over to its slave.
+    replies[NODE_A] = lambda: f"REPL_SLAVE {NODE_B}\r\n".encode()
+    cluster, _ = make_cluster(FakeDiscovery(two_groups()))
+
+    # When: An exchange is run on every node.
+    results = cluster.execute_all(write)
+
+    # Then: g0 runs on its new master, g1 on its master, and g1's slave not at all.
+    assert results == [b"PONG", b"PONG"]
+    assert [call.args for call in connect.call_args_list] == [
+        (NODE_A,),
+        (NODE_B,),
+        (NODE_C,),
+    ]
+
+
+def test_new_master_removed_before_the_retry_fails(
+    connect: MockType,
+    make_cluster: MakeCluster,
+    replies: dict[str, Callable[[], bytes]],
+) -> None:
+    # Given: The slave leaves the cache list while the old master answers.
+    discovery = FakeDiscovery(one_group())
+
+    def slave_leaves() -> bytes:
+        discovery.change(CacheList({"g0": Shard("g0", NODE_A)}))
+        return f"REPL_SLAVE {NODE_B}\r\n".encode()
+
+    replies[NODE_A] = slave_leaves
+    cluster, _ = make_cluster(discovery)
+
+    # When / Then: The retry finds the slave's pool closed.
+    with pytest.raises(ArcusConnectionError, match="removed"):
+        cluster.execute(b"k", write)
+    assert [call.args for call in connect.call_args_list] == [(NODE_A,)]
+
+
+def test_close_before_the_retry_fails_as_closed(
+    connect: MockType,
+    make_cluster: MakeCluster,
+    replies: dict[str, Callable[[], bytes]],
+) -> None:
+    # Given: The client is closed while the old master answers.
+    cluster, _ = make_cluster(FakeDiscovery(one_group()))
+
+    def client_closes() -> bytes:
+        cluster.close()
+        return f"REPL_SLAVE {NODE_B}\r\n".encode()
+
+    replies[NODE_A] = client_closes
+
+    # When / Then: The retry is not sent, and the error says the client is closed.
+    with pytest.raises(ArcusError, match="client is closed"):
+        cluster.execute(b"k", write)
+    assert [call.args for call in connect.call_args_list] == [(NODE_A,)]

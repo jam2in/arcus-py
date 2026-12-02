@@ -17,6 +17,7 @@ from arcus._command.vector import (
 )
 from arcus._protocol.framing import read_data_block
 from arcus._protocol.request import Exchange
+from arcus._protocol.status import Redirected
 from arcus._validation import (
     MAX_EXPTIME,
     MAX_KEY_LENGTH,
@@ -281,3 +282,24 @@ def test_response_case(case: Case) -> None:
 
     # Then: The exact error is raised.
     assert type(exc_info.value) is case.error
+
+
+@pytest.mark.parametrize(
+    ("reply", "address"),
+    [
+        pytest.param(b"REPL_SLAVE 127.0.0.1:11212", "127.0.0.1:11212", id="repl-slave"),
+        pytest.param(b"SWITCHOVER 127.0.0.1:11212", "127.0.0.1:11212", id="switchover"),
+        pytest.param(b"SWITCHOVER", None, id="switchover-without-address"),
+    ],
+)
+def test_switchover_reply_redirects_to_the_named_node(
+    reply: bytes,
+    address: str | None,
+) -> None:
+    # Given: A set exchange sent to a node that is no longer the master.
+    exchange = prepare_set(b"k", "v", 0, T)()
+
+    # When / Then: The reply redirects to the node it names, if any.
+    with pytest.raises(Redirected) as exc_info:
+        drive(exchange, reply + b"\r\n")
+    assert exc_info.value.address == address
