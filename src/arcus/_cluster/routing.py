@@ -21,8 +21,18 @@ class Routing(Generic[P]):
         cache_list: CacheList,
         create_pool: Callable[[str], P],
     ) -> "Routing[P]":
-        """Return the routing for the cache list; a master that stays keeps its pool."""
-        shards = cache_list.shards
+        """
+        Return the routing for the cache list; a master that stays keeps its pool.
+
+        An invalid group keeps its previous shard. The group may be in the middle
+        of a switchover, and dropping it would move its keys to other shards.
+        """
+        kept_invalid = {
+            name: self.shards[name]
+            for name in cache_list.invalid
+            if name in self.shards
+        }
+        shards = cache_list.shards | kept_invalid
         pools: dict[str, P] = {}
         for address in sorted({shard.master for shard in shards.values()}):
             pools[address] = self.pools.get(address) or create_pool(address)

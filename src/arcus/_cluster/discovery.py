@@ -71,17 +71,17 @@ def _make_shard(group: str, nodes: list[tuple[str, str]]) -> Shard | None:
     masters = [address for role, address in nodes if role == "M"]
 
     if len(nodes) > _MAX_GROUP_SIZE:
-        logger.warning(f"Ignoring group {group} with too many nodes: {nodes}")
+        logger.warning(f"Invalid group {group} with too many nodes: {nodes}")
         return None
     if len(set(addresses)) != len(addresses):
-        logger.warning(f"Ignoring group {group} with a duplicate address: {nodes}")
+        logger.warning(f"Invalid group {group} with a duplicate address: {nodes}")
         return None
     if len(masters) > 1:
-        logger.warning(f"Ignoring group {group} with several masters: {nodes}")
+        logger.warning(f"Invalid group {group} with several masters: {nodes}")
         return None
     if not masters:
         # Normal for a moment during a switchover or failover.
-        logger.info(f"Ignoring group {group} without a master: {nodes}")
+        logger.info(f"Invalid group {group} without a master: {nodes}")
         return None
 
     slaves = tuple(address for role, address in nodes if role == "S")
