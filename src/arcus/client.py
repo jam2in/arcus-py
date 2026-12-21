@@ -79,6 +79,17 @@ class Arcus:
         create_exchange = prepare_set(key_bytes, value, exptime, _TRANSCODER)
         return self._cluster.execute(key_bytes, create_exchange)
 
+    def get_node_from_key(self, key: str) -> str:
+        """
+        Return the ``ip:port`` of the master of the group that owns the key.
+
+        Sends nothing to the cache nodes. The address comes from the routing
+        at the moment of the call, so it changes when nodes join or leave.
+        After a switchover, it names the old master until ZooKeeper updates
+        the cache list, though requests already follow the redirect.
+        """
+        return self._cluster.master_address(_encode_key(key))
+
     def flush(self, prefix: str | None = None, *, delay: int = 0) -> bool:
         """Flush every node, or only the prefix; False if no node holds the prefix."""
         prefix_bytes = None
