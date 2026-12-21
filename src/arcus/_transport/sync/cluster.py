@@ -47,6 +47,10 @@ class SyncCluster:
         group = routing.group_for(key)
         return self._run_following_redirect(routing, group, create_exchange)
 
+    def master_address(self, key: bytes) -> str:
+        """Return the address of the master of the group that owns the key."""
+        return self._current_routing().group_for(key).master
+
     def execute_all(self, create_exchange: Callable[[], Exchange[T]]) -> list[T]:
         """
         Run a new exchange on the master of every group, one at a time.

@@ -215,6 +215,54 @@ def test_key_is_stored_on_its_owner_node(discovery_class: MockType) -> None:
     assert holders == [owner]
 
 
+def test_get_node_from_key_names_the_node_that_holds_the_key(
+    discovery_class: MockType,
+) -> None:
+    with FakeServer() as first, FakeServer() as second:
+        # Given: A service with two cache nodes, and a key owned by each.
+        serve(discovery_class, first, second)
+        locator = ArcusLocator([first.address, second.address])
+        keys = [
+            next(
+                key
+                for key in (f"k{i}" for i in range(1000))
+                if locator.get_node(key.encode()) == server.address
+            )
+            for server in (first, second)
+        ]
+
+        with Arcus(ZK_HOSTS, SERVICE_CODE) as client:
+            # When: Both keys are stored, and the node of each key is asked for.
+            for key in keys:
+                client.set(key, "v")
+            nodes = [client.get_node_from_key(key) for key in keys]
+
+    # Then: Each node is named for its key, and only it holds the key.
+    assert nodes == [first.address, second.address]
+    for key, node in zip(keys, nodes, strict=True):
+        holders = [s.address for s in (first, second) if key.encode() in s.items]
+        assert holders == [node]
+
+
+def test_get_node_from_key_sends_no_request(
+    server: FakeServer,
+    discovery_class: MockType,
+) -> None:
+    # Given: A client that has not started yet.
+    discovery = serve(discovery_class, server)
+
+    with Arcus(ZK_HOSTS, SERVICE_CODE) as client:
+        # When: The node of a key is asked for, several times.
+        nodes = {client.get_node_from_key("k") for _ in range(3)}
+
+    # Then: Discovery started, but the cache node saw no connection.
+    assert nodes == {server.address}
+    discovery_class.assert_called_once()
+    assert discovery.stopped
+    assert server.connections == 0
+    assert server.items == {}
+
+
 def test_flush_invalidates_items_on_every_node(discovery_class: MockType) -> None:
     with FakeServer() as first, FakeServer() as second:
         # Given: A service with two cache nodes that both hold items.
@@ -327,6 +375,8 @@ def test_invalid_input_fails_before_discovery(discovery_class: MockType) -> None
             client.flush("a b")
         with pytest.raises(ValueError):
             client.flush(delay=-1)
+        with pytest.raises(ValueError):
+            client.get_node_from_key("a b")
 
     discovery_class.assert_not_called()
 

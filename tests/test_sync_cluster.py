@@ -391,6 +391,115 @@ def test_readded_node_gets_new_pool(
     assert [call.args for call in connect.call_args_list] == [(NODE_B,), (NODE_B,)]
 
 
+def test_master_address_is_the_key_owner_without_connecting(
+    connect: MockType,
+    make_cluster: MakeCluster,
+) -> None:
+    # Given: A cluster with two cache nodes that has not started yet.
+    cluster, create_discovery = make_cluster(FakeDiscovery([NODE_A, NODE_B]))
+    key = key_owned_by(NODE_B, [NODE_A, NODE_B])
+
+    # When: The address of the key is asked for.
+    address = cluster.master_address(key)
+
+    # Then: Discovery starts, the owner is named, and no connection opens.
+    assert address == NODE_B
+    create_discovery.assert_called_once()
+    connect.assert_not_called()
+
+
+def test_master_address_is_the_master_of_a_replication_group(
+    connect: MockType,
+    make_cluster: MakeCluster,
+) -> None:
+    # Given: Two groups, each with a master and a slave.
+    cluster, _ = make_cluster(FakeDiscovery(two_groups()))
+    key_of_g0 = key_owned_by("g0", ["g0", "g1"])
+    key_of_g1 = key_owned_by("g1", ["g0", "g1"])
+
+    # When / Then: Each key names the master of its group, never a slave.
+    assert cluster.master_address(key_of_g0) == NODE_A
+    assert cluster.master_address(key_of_g1) == NODE_C
+    connect.assert_not_called()
+
+
+def test_master_address_follows_the_new_routing(
+    make_cluster: MakeCluster,
+) -> None:
+    # Given: A cluster that started with one node.
+    discovery = FakeDiscovery([NODE_A])
+    cluster, _ = make_cluster(discovery)
+    key = key_owned_by(NODE_B, [NODE_A, NODE_B])
+    assert cluster.master_address(key) == NODE_A
+
+    # When: A second node is added, and then removed again.
+    discovery.change([NODE_A, NODE_B])
+    after_add = cluster.master_address(key)
+    discovery.change([NODE_A])
+    after_removal = cluster.master_address(key)
+
+    # Then: Each answer comes from the routing at that moment.
+    assert after_add == NODE_B
+    assert after_removal == NODE_A
+
+
+def test_master_address_follows_a_switchover_in_the_cache_list(
+    make_cluster: MakeCluster,
+) -> None:
+    # Given: A group whose master is NODE_A.
+    discovery = FakeDiscovery(one_group())
+    cluster, _ = make_cluster(discovery)
+    assert cluster.master_address(b"k") == NODE_A
+
+    # When: The cache list names the slave as the master.
+    discovery.change(CacheList({"g0": Group("g0", NODE_B, (NODE_A,))}))
+
+    # Then: The new master is returned.
+    assert cluster.master_address(b"k") == NODE_B
+
+
+def test_master_address_without_nodes_fails(
+    connect: MockType,
+    make_cluster: MakeCluster,
+) -> None:
+    # Given: A cluster whose cache list is empty.
+    cluster, _ = make_cluster(FakeDiscovery([]))
+
+    # When / Then: It fails like a request for the key.
+    with pytest.raises(ArcusConnectionError, match="no cache nodes"):
+        cluster.master_address(b"k")
+    connect.assert_not_called()
+
+
+def test_master_address_of_a_closed_cluster_fails_like_execute(
+    make_cluster: MakeCluster,
+) -> None:
+    # Given: A closed cluster that ran a request.
+    cluster, create_discovery = make_cluster(FakeDiscovery([NODE_A]))
+    cluster.execute(b"k", ping)
+    cluster.close()
+
+    # When / Then: It fails with the error of a request, and starts nothing.
+    with pytest.raises(ArcusError, match="client is closed"):
+        cluster.master_address(b"k")
+    with pytest.raises(ArcusError, match="client is closed"):
+        cluster.execute(b"k", ping)
+    create_discovery.assert_called_once()
+
+
+def test_master_address_of_a_cluster_closed_before_use_fails(
+    make_cluster: MakeCluster,
+) -> None:
+    # Given: A cluster closed before it ran anything.
+    cluster, create_discovery = make_cluster(FakeDiscovery([NODE_A]))
+    cluster.close()
+
+    # When / Then: It fails, and discovery never starts.
+    with pytest.raises(ArcusError, match="client is closed"):
+        cluster.master_address(b"k")
+    create_discovery.assert_not_called()
+
+
 def socket_connect(peers: list[socket.socket]) -> Callable[..., SyncConnection]:
     """Open real socket pairs whose peers stay silent unless the test writes."""
 
