@@ -2,6 +2,7 @@
 
 from importlib.metadata import version
 
+from ._command.attr import ItemAttributes
 from ._command.vector import Metric, Quant, VectorOptions
 from .client import Arcus
 from .exceptions import (
@@ -27,6 +28,7 @@ __all__ = [
     "ArcusOperationTimeoutError",
     "ArcusPoolTimeoutError",
     "ArcusServerError",
+    "ItemAttributes",
     "Metric",
     "Quant",
     "VectorOptions",

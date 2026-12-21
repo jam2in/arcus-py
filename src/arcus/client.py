@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from types import TracebackType
 from typing import Any, Final, Self
 
+from arcus._command.attr import ItemAttributes, prepare_get_attr
 from arcus._command.flush import prepare_flush
 from arcus._command.kv import prepare_get, prepare_set
 from arcus._command.vector import (
@@ -79,16 +80,11 @@ class Arcus:
         create_exchange = prepare_set(key_bytes, value, exptime, _TRANSCODER)
         return self._cluster.execute(key_bytes, create_exchange)
 
-    def get_node_from_key(self, key: str) -> str:
-        """
-        Return the ``ip:port`` of the master of the group that owns the key.
-
-        Sends nothing to the cache nodes. The address comes from the routing
-        at the moment of the call, so it changes when nodes join or leave.
-        After a switchover, it names the old master until ZooKeeper updates
-        the cache list, though requests already follow the redirect.
-        """
-        return self._cluster.master_address(_encode_key(key))
+    def get_attr(self, key: str) -> ItemAttributes | None:
+        """Return the attributes of a kv or collection item, or None on a cache miss."""
+        key_bytes = _encode_key(key)
+        create_exchange = prepare_get_attr(key_bytes)
+        return self._cluster.execute(key_bytes, create_exchange)
 
     def flush(self, prefix: str | None = None, *, delay: int = 0) -> bool:
         """Flush every node, or only the prefix; False if no node holds the prefix."""
@@ -151,6 +147,17 @@ class Arcus:
         index_bytes = _encode_key(index)
         create_exchange = prepare_vop_drop(index_bytes)
         return self._cluster.execute(index_bytes, create_exchange)
+
+    def get_node_from_key(self, key: str) -> str:
+        """
+        Return the ``ip:port`` of the master of the group that owns the key.
+
+        Sends nothing to the cache nodes. The address comes from the routing
+        at the moment of the call, so it changes when nodes join or leave.
+        After a switchover, it names the old master until ZooKeeper updates
+        the cache list, though requests already follow the redirect.
+        """
+        return self._cluster.master_address(_encode_key(key))
 
     def close(self) -> None:
         """Abort running requests and release every resource; safe to repeat."""

@@ -10,6 +10,7 @@ from arcus import (
     ArcusError,
     ArcusServerError,
 )
+from arcus._command.attr import ItemAttributes, prepare_get_attr
 from arcus._command.flush import prepare_flush
 from arcus._command.kv import prepare_get, prepare_set
 from arcus._command.vector import (
@@ -42,6 +43,10 @@ def _get() -> Exchange[object]:
 
 def _set() -> Exchange[object]:
     return prepare_set(b"k", "v", 0, T)()
+
+
+def _get_attr() -> Exchange[object]:
+    return prepare_get_attr(b"k")()
 
 
 def _vop_create() -> Exchange[object]:
@@ -125,6 +130,179 @@ CASES: list[Case] = [
     ),
     Case("set_stored", _set, b"STORED\r\n", result=True),
     Case("set_type_mismatch", _set, b"TYPE_MISMATCH\r\n", result=False),
+    Case(
+        "get_attr_kv",
+        _get_attr,
+        b"ATTR type=kv\r\nATTR flags=0\r\nATTR expiretime=100\r\nEND\r\n",
+        result=ItemAttributes(type="kv", flags=0, expiretime=100),
+    ),
+    Case(
+        "get_attr_sticky",
+        _get_attr,
+        b"ATTR type=kv\r\nATTR flags=0\r\nATTR expiretime=-1\r\nEND\r\n",
+        result=ItemAttributes(type="kv", flags=0, expiretime=-1),
+    ),
+    Case(
+        "get_attr_list",
+        _get_attr,
+        b"ATTR type=list\r\nATTR flags=7\r\nATTR expiretime=0\r\n"
+        b"ATTR count=2\r\nATTR maxcount=4000\r\n"
+        b"ATTR overflowaction=tail_trim\r\nATTR readable=on\r\nEND\r\n",
+        result=ItemAttributes(
+            type="list",
+            flags=7,
+            expiretime=0,
+            count=2,
+            maxcount=4000,
+            overflowaction="tail_trim",
+            readable=True,
+        ),
+    ),
+    Case(
+        "get_attr_btree",
+        _get_attr,
+        b"ATTR type=b+tree\r\nATTR flags=0\r\nATTR expiretime=0\r\n"
+        b"ATTR count=3\r\nATTR maxcount=4000\r\n"
+        b"ATTR overflowaction=smallest_trim\r\nATTR readable=off\r\n"
+        b"ATTR maxbkeyrange=0\r\nATTR minbkey=1\r\nATTR maxbkey=30\r\n"
+        b"ATTR trimmed=1\r\nEND\r\n",
+        result=ItemAttributes(
+            type="b+tree",
+            flags=0,
+            expiretime=0,
+            count=3,
+            maxcount=4000,
+            overflowaction="smallest_trim",
+            readable=False,
+            maxbkeyrange=0,
+            minbkey=1,
+            maxbkey=30,
+            trimmed=True,
+        ),
+    ),
+    Case(
+        "get_attr_btree_byte_array_bkey",
+        _get_attr,
+        b"ATTR type=b+tree\r\nATTR flags=0\r\nATTR expiretime=0\r\n"
+        b"ATTR count=2\r\nATTR maxcount=4000\r\n"
+        b"ATTR overflowaction=smallest_trim\r\nATTR readable=on\r\n"
+        b"ATTR maxbkeyrange=0x0A\r\nATTR minbkey=0x0001\r\nATTR maxbkey=0xFF\r\n"
+        b"ATTR trimmed=0\r\nEND\r\n",
+        result=ItemAttributes(
+            type="b+tree",
+            flags=0,
+            expiretime=0,
+            count=2,
+            maxcount=4000,
+            overflowaction="smallest_trim",
+            readable=True,
+            maxbkeyrange=b"\x0a",
+            minbkey=b"\x00\x01",
+            maxbkey=b"\xff",
+            trimmed=False,
+        ),
+    ),
+    Case(
+        "get_attr_empty_btree",
+        _get_attr,
+        b"ATTR type=b+tree\r\nATTR flags=0\r\nATTR expiretime=0\r\n"
+        b"ATTR count=0\r\nATTR maxcount=4000\r\n"
+        b"ATTR overflowaction=smallest_trim\r\nATTR readable=on\r\n"
+        b"ATTR maxbkeyrange=0\r\nATTR minbkey=-1\r\nATTR maxbkey=-1\r\n"
+        b"ATTR trimmed=0\r\nEND\r\n",
+        result=ItemAttributes(
+            type="b+tree",
+            flags=0,
+            expiretime=0,
+            count=0,
+            maxcount=4000,
+            overflowaction="smallest_trim",
+            readable=True,
+            maxbkeyrange=0,
+            trimmed=False,
+        ),
+    ),
+    Case("get_attr_not_found", _get_attr, b"NOT_FOUND\r\n"),
+    Case(
+        "get_attr_client_error",
+        _get_attr,
+        b"CLIENT_ERROR bad command line format\r\n",
+        error=ArcusClientError,
+    ),
+    Case(
+        "get_attr_server_error",
+        _get_attr,
+        b"SERVER_ERROR out of memory\r\n",
+        error=ArcusServerError,
+    ),
+    Case(
+        "get_attr_wrong_order",
+        _get_attr,
+        b"ATTR flags=0\r\nATTR type=kv\r\nATTR expiretime=100\r\nEND\r\n",
+        error=ArcusConnectionError,
+    ),
+    Case(
+        "get_attr_kv_with_collection_line",
+        _get_attr,
+        b"ATTR type=kv\r\nATTR flags=0\r\nATTR expiretime=0\r\nATTR count=1\r\nEND\r\n",
+        error=ArcusConnectionError,
+    ),
+    Case(
+        "get_attr_btree_without_btree_lines",
+        _get_attr,
+        b"ATTR type=b+tree\r\nATTR flags=0\r\nATTR expiretime=0\r\n"
+        b"ATTR count=0\r\nATTR maxcount=4000\r\n"
+        b"ATTR overflowaction=smallest_trim\r\nATTR readable=on\r\nEND\r\n",
+        error=ArcusConnectionError,
+    ),
+    Case(
+        "get_attr_no_value",
+        _get_attr,
+        b"ATTR type\r\n",
+        error=ArcusConnectionError,
+    ),
+    Case(
+        "get_attr_bad_flags",
+        _get_attr,
+        b"ATTR type=kv\r\nATTR flags=x\r\nATTR expiretime=100\r\nEND\r\n",
+        error=ArcusConnectionError,
+    ),
+    Case(
+        "get_attr_bad_expiretime",
+        _get_attr,
+        b"ATTR type=kv\r\nATTR flags=0\r\nATTR expiretime=--1\r\nEND\r\n",
+        error=ArcusConnectionError,
+    ),
+    Case(
+        "get_attr_bad_bkey",
+        _get_attr,
+        b"ATTR type=b+tree\r\nATTR flags=0\r\nATTR expiretime=0\r\n"
+        b"ATTR count=1\r\nATTR maxcount=4000\r\n"
+        b"ATTR overflowaction=smallest_trim\r\nATTR readable=on\r\n"
+        b"ATTR maxbkeyrange=0\r\nATTR minbkey=0xZZ\r\nATTR maxbkey=0xZZ\r\n"
+        b"ATTR trimmed=0\r\nEND\r\n",
+        error=ArcusConnectionError,
+    ),
+    Case(
+        "get_attr_too_few_lines",
+        _get_attr,
+        b"ATTR type=kv\r\nEND\r\n",
+        error=ArcusConnectionError,
+    ),
+    Case("get_attr_no_lines", _get_attr, b"END\r\n", error=ArcusConnectionError),
+    Case(
+        "get_attr_missing_end",
+        _get_attr,
+        b"ATTR type=kv\r\nATTR flags=0\r\nATTR expiretime=100\r\nSTORED\r\n",
+        error=ArcusConnectionError,
+    ),
+    Case(
+        "get_attr_switchover",
+        _get_attr,
+        b"SWITCHOVER 127.0.0.1:11212\r\n",
+        error=Redirected,
+    ),
+    Case("get_attr_repl_slave", _get_attr, b"REPL_SLAVE\r\n", error=Redirected),
     Case("vop_create_created", _vop_create, b"CREATED\r\n", result=True),
     Case("vop_create_exists", _vop_create, b"EXISTS\r\n", result=False),
     Case(

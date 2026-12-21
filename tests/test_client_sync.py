@@ -14,6 +14,7 @@ from arcus import (
     ArcusError,
     ArcusErrorGroup,
     ArcusServerError,
+    ItemAttributes,
     VectorOptions,
 )
 from arcus._cluster.locator import ArcusLocator
@@ -79,6 +80,24 @@ def test_set_then_get(server: FakeServer, discovery_class: MockType) -> None:
         timeout=3.0,
     )
     assert server.connections == 1
+
+
+def test_get_attr_reads_the_item_attributes(
+    server: FakeServer,
+    discovery_class: MockType,
+) -> None:
+    # Given: A client for a service with one cache node.
+    serve(discovery_class, server)
+
+    with Arcus(ZK_HOSTS, SERVICE_CODE) as client:
+        # When: The attributes of a stored item and of a missing key are read.
+        client.set("k", "v", exptime=100)
+        stored = client.get_attr("k")
+        missing = client.get_attr("other")
+
+    # Then: The stored item has its attributes, and the missing key has none.
+    assert stored == ItemAttributes(type="kv", flags=0, expiretime=100)
+    assert missing is None
 
 
 def test_vop_create_returns_a_handle_once(
@@ -371,6 +390,8 @@ def test_invalid_input_fails_before_discovery(discovery_class: MockType) -> None
             client.set("k", None)
         with pytest.raises(ValueError):
             client.set("k", "v", exptime=-2)
+        with pytest.raises(ValueError):
+            client.get_attr("a b")
         with pytest.raises(ValueError):
             client.flush("a b")
         with pytest.raises(ValueError):
