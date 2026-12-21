@@ -5,6 +5,7 @@ from support.drive import drive
 from support.response_cases import CASES, Case
 
 from arcus import ArcusConnectionError
+from arcus._command.attr import ItemAttributes, prepare_get_attr
 from arcus._command.flush import prepare_flush
 from arcus._command.kv import prepare_get, prepare_set
 from arcus._command.vector import (
@@ -59,6 +60,11 @@ def test_set_request_bytes() -> None:
         pytest.param(prepare_get(b"k", T), b"END\r\n", id="get"),
         pytest.param(prepare_set(b"k", {"a": 1}, 10, T), b"STORED\r\n", id="set"),
         pytest.param(prepare_flush(b"p", 0), b"OK\r\n", id="flush"),
+        pytest.param(
+            prepare_get_attr(b"k"),
+            b"ATTR type=kv\r\nATTR flags=0\r\nATTR expiretime=0\r\nEND\r\n",
+            id="get_attr",
+        ),
         pytest.param(
             prepare_vop_create(b"k", VectorOptions(dim=3)),
             b"CREATED\r\n",
@@ -169,6 +175,19 @@ def test_invalid_exptime_is_rejected_before_iteration(
     # When / Then: Preparing the exchange fails before any byte is sent.
     with pytest.raises(error, match="Exptime"):
         prepare_set(b"k", "v", exptime, T)  # ty: ignore[invalid-argument-type] # invalid on purpose
+
+
+def test_get_attr_request_bytes() -> None:
+    # Given: A get_attr exchange for a key.
+    exchange = prepare_get_attr(b"k")()
+    response = b"ATTR type=kv\r\nATTR flags=0\r\nATTR expiretime=-1\r\nEND\r\n"
+
+    # When: The exchange is driven.
+    attributes, sent = drive(exchange, response)
+
+    # Then: The command names no attributes, so the server sends all of them.
+    assert sent == b"getattr k\r\n"
+    assert attributes == ItemAttributes(type="kv", flags=0, expiretime=-1)
 
 
 @pytest.mark.parametrize(

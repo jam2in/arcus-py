@@ -10,6 +10,8 @@ from typing import Self
 class FakeServer:
     def __init__(self) -> None:
         self.items: dict[bytes, bytes] = {}
+        # The exptime each item was last set with.
+        self.exptimes: dict[bytes, int] = {}
         # The vkeys of each vector index, with the metadata JSON each was upserted with.
         self.vectors: dict[bytes, dict[bytes, bytes]] = {}
         # Keys answered with this line, after which the server hangs up.
@@ -63,7 +65,15 @@ class FakeServer:
             elif command == b"set":
                 size = int(fields[2])
                 self.items[key] = rfile.read(size + 2)[:size]
+                self.exptimes[key] = int(fields[1])
                 wfile.write(b"STORED\r\n")
+            elif command == b"getattr":
+                if key not in self.items:
+                    wfile.write(b"NOT_FOUND\r\n")
+                    continue
+                exptime = self.exptimes.get(key, 0)
+                wfile.write(b"ATTR type=kv\r\nATTR flags=0\r\n")
+                wfile.write(b"ATTR expiretime=%d\r\nEND\r\n" % exptime)
             elif command == b"vop" and key == b"create":
                 index = fields[0]
                 if index in self.items:
