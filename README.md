@@ -1,29 +1,31 @@
 # arcus-py
 
-Python Driver for [Arcus](https://github.com/naver/arcus) Cache.
+[Arcus](https://github.com/naver/arcus) 캐시를 위한 Python 드라이버입니다.
 
-> Status: pre-alpha. The public API is not implemented yet.
+## 요구 사항
 
-## Requirements
+- Python 3.11 이상
 
-- Python 3.11 or newer
+## 빌드
 
-## Development
-
-This project uses [uv](https://docs.astral.sh/uv/).
+이 프로젝트는 [uv](https://docs.astral.sh/uv/)를 사용합니다.
 
 ```sh
-uv sync    # create .venv with runtime and dev dependencies
-
-uv run ruff check .
-uv run ruff format --check .
-uv run ty check
-uv run pytest
+uv sync
 uv build
 ```
 
-All functions and methods must be fully type-annotated (enforced by ruff `ANN` and `ty`).
+## 사용법
 
-## License
+```python
+>>> from arcus import Arcus
+>>> client = Arcus("127.0.0.1:2181", "test")
+>>> client.set("foo", "bar")
+True
+>>> client.get("foo")
+'bar'
+```
 
-Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+## 라이선스
+
+Apache License 2.0을 따릅니다. 자세한 내용은 [LICENSE](LICENSE)를 참고하세요.
