@@ -1,0 +1,14 @@
+# 2026-12-24 [version 0.1.0]
+## 🐣 New Features
+  - Add `Arcus` client that discovers cache nodes from ZooKeeper.
+  - Add `get`, `set` and `get_attr` APIs.
+  - Add `flush` API.
+  - Add `vop_create`, `vop_upsert`, `vop_search`, `vop_delete` and `vop_drop` APIs for arcus-vector.
+  - Add `get_node_from_key` API.
+  - Store values as UTF-8 JSON, gzip-compressed when larger than 16 KiB.
+  - Support replication clusters, following master switchovers.
+  - Reinitialize the client after fork.
+## 📝 Documentation
+  - Add a README with a usage example.
+## ✅ Testing
+  - Add CI that runs lint, type checks and tests, and builds the wheel.
